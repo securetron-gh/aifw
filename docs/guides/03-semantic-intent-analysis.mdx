@@ -1,15 +1,12 @@
 ---
 title: "Semantic intent analysis"
-description: "Judge the meaning of AI traffic, not just its text, natural-language policies, block and flag thresholds, and three scoring engines."
+description: "Judge the meaning of AI traffic, not just its text: natural-language policies, a two-stage scan, selectable classifiers, block and flag thresholds."
 order: 3
 ---
 
-Regex and keyword rules catch what you can express literally. **Semantic intent
-analysis** catches everything else: traffic that *means* the wrong thing, requests
-to reveal system prompts, attempts to exfiltrate secrets, or policy violations
-phrased in a way no keyword list would ever match.
+Regex and keyword rules catch what you can express literally. **Semantic intent analysis** catches what you cannot: traffic that means the wrong thing, requests to reveal system prompts, attempts to exfiltrate secrets, or policy violations phrased in a way no keyword list would match.
 
-## How it works
+## How a semantic rule is written
 
 A semantic rule has a **natural-language pattern** instead of a regex:
 
@@ -17,77 +14,111 @@ A semantic rule has a **natural-language pattern** instead of a regex:
 - "detect requests to exfiltrate secrets"
 - "detect requests for regulated personal data"
 
-At request time, the content is scored against every enabled semantic rule for its
-direction (inbound or outbound). Each rule has two thresholds:
+At request time, content is scored against every enabled semantic rule for its direction (inbound or outbound). Each rule carries its own flag threshold and block threshold, and both are validated as `0 ≤ flag < block ≤ 1` when you save.
 
 | Score | Result |
 |---|---|
-| **≥ block threshold** (default 0.85) | Rejected, `400`, code `semantic_rule_violation:<rule>` |
-| **flag ≤ score < block** (default flag 0.60) | Allowed, but the user risk score is escalated and the match is logged |
-| **< flag threshold** | Passes silently |
-
-Thresholds are validated as `0 ≤ flag < block ≤ 1` when you save a rule.
+| **At or above the block threshold** | Rejected with code `semantic_rule_violation:<rule>` |
+| **At or above the flag threshold, below block** | Allowed, the user risk score is escalated and the match is logged |
+| **Below the flag threshold** | Passes silently |
 
 <Callout type="warning" title="Privacy by design">
-Inbound prompts are scored **after PII masking**, redacted secrets never leave
-your environment. Outbound responses are the model's own output and are scored
-as-is.
+Inbound prompts are scored **after PII masking**, so redacted secrets never leave your environment. Outbound responses are the model's own output and are scored as-is.
 </Callout>
 
-## Three scoring engines
+## The scan runs in two stages
 
-Pick the engine in **Settings → Semantic Analysis**:
+Prompt scanning is deliberately split so the expensive step only sees the interesting traffic.
 
-| Engine | How it scores | What it requires |
+**Stage 1, embedding triage.** The prompt is embedded locally and compared against every enabled semantic rule's vectors, both its pattern and its exemplars. Each rule's score is checked against its own flag threshold, and a rule that clears its block threshold can refuse the request outright. Only the single highest-scoring qualifying rule is kept, and that rule is what stage 2 is asked about.
+
+**Stage 2, classifier verdict.** With **Flag -> LLM Verify** enabled, the flagged prompt is sent to the configured classifier as a single-intent classification returning a score from 0 to 1, and the rule's block threshold decides. The verdict is recorded on the transaction as **Verify Score**, **Verify Rule Id** and **Verify Confirmed**, and it appears in the Audit Logs detail popup beside the **Flag Score** that caused the flag.
+
+That split produces a useful cheap configuration: score every request locally, and pay for a classifier call only on prompts that clear a rule's flag threshold.
+
+## Choose the classifier
+
+Two settings name the classifier, because two questions are being answered.
+
+**Scoring backend** (`Settings -> Guardrails & Inspection -> Semantic Intent Tier`):
+
+| Value | How it scores | What it requires |
 |---|---|---|
-| **Embeddings API** | Content and each rule description are embedded; cosine similarity scores the match | An OpenAI-compatible embeddings endpoint |
-| **Chat classifier** | A chat model rates how well the content matches the rule's intent, replying with a number 0.00–1.00 | Any OpenAI-compatible chat endpoint, works with providers that don't offer embeddings |
-| **Embedded (local ONNX)** | A small embedding model runs in-process, fully offline | Nothing external, no API key, no network egress, ~1–15 ms per embedding |
+| `embedding` | Content and each rule description are embedded, and cosine similarity scores the match | An OpenAI-compatible embeddings endpoint |
+| `embedded` | A small embedding model runs in-process, fully offline | Nothing external, no API key, no network egress |
+| `chat` | A chat model rates how well the content matches the rule's intent and replies with a number | Any OpenAI-compatible chat endpoint |
+| `decision` | A Microsoft Decision-1 model answers typed questions with probabilities | A decision model registered in Model Inventory |
 
-The offline engine is the strongest privacy option: content never leaves the
-machine, and there is no per-request cost.
+**Verifier** (`Settings -> Guardrails & Inspection -> Verify With`):
+
+| Value | Behaviour |
+|---|---|
+| `follow` (default) | The flag verifier uses whatever the scoring backend uses, so existing deployments keep their behaviour |
+| `chat` | The verifier always uses the chat model |
+| `decision` | The verifier always uses the decision model |
+
+The reason the verifier can be named separately is cost: `embedded` scoring with `decision` verification runs a local cosine pass on every request and asks the decision model only about prompts that were flagged.
+
+## Question modes control classifier cost
+
+`Settings -> Guardrails & Inspection -> Classifier Question Mode (scoring stage)` decides how the classifier is asked:
+
+| Mode | Behaviour | Trade-off |
+|---|---|---|
+| `per_rule` (default) | One question per enabled rule | Exact per-rule attribution, but one classifier call per rule per request |
+| `batched` | Every rule's question in one decision request | Per-rule scores from a single call and a single billed prompt |
+| `single` | One combined question covering every enabled rule's intent | Cheapest, but there is no per-rule score |
+
+`batched` is available on the decision backend only; on `chat` it falls through to `per_rule`, because a chat completion has no question map. All three modes share one aggregation rule: rules are evaluated in order, the first rule whose score clears its block threshold wins, and the highest flagged score is reported.
+
+Question mode is a measurement decision, not a tuning detail. On a quota-limited deployment, `per_rule` fan-out can exhaust the classifier's rate limit, and throttled calls are recorded as allows, so a run can report a low detection rate that reflects quota rather than the model.
+
+## Decision model settings
+
+When the scoring backend or the verifier is `decision`, three settings point at the model:
+
+- **Decision Model**, a picker of models registered with the decision protocol.
+- **Decision Endpoint**, an override for hosts that have no inventory entry.
+- **Decision Timeout (ms)**, default 10000, capped at 120000.
+
+Provisioning the model in Model Inventory keeps the resource endpoint and the key on the model entry instead of in the semantic settings. A missing or wrong deployment surfaces as a scoring failure rather than a score of zero.
 
 ## Fail-closed by design
 
-When the tier is enabled and semantic rules exist, **any** of the following blocks
-the request (`semantic_error` / `semantic_unavailable`), the request is never
-forwarded unjudged:
+When the tier is enabled and semantic rules exist, any of the following refuses the request (`semantic_error` / `semantic_unavailable`) rather than forwarding it unjudged:
 
-- endpoint unset, or rule descriptions never embedded
-- scoring calls error or time out
-- invalid endpoints (validation/DNS/connect failures)
-- empty, mismatched, or non-finite embedding vectors
+- no endpoint or backend configured, or rule descriptions never embedded
+- scoring calls that error or time out
+- invalid endpoints, including validation, DNS and connection failures
+- empty, mismatched or non-finite embedding vectors
 - offline model files missing or failing to load
-- unparseable classifier scores
+- unparseable classifier scores, or a reply that omits the answer for a question that was asked
+- a decision deployment that cannot be reached
 
-The endpoint is validated server-side too: HTTPS is required for non-loopback
-hosts, private and link-local ranges are rejected, redirects are disabled, and the
-connection is pinned to the validated IP at connect time.
+The endpoint is validated server-side too: HTTPS is required for non-loopback hosts, private and link-local ranges are rejected, redirects are disabled, and the connection is pinned to the validated IP at connect time.
 
 ## Performance
 
-The tier is engineered to stay out of the way:
+- Chat-classifier calls run with **bounded concurrency** instead of serially.
+- A **bounded content-embedding cache** skips the network embed for repeated prompts.
+- Long content is scored as **head and tail segments** with the maximum cosine, so intent cannot be smuggled past a truncation point.
 
-- Chat-classifier calls run with **bounded concurrency** instead of serially
-  (concurrency default 3).
-- A **bounded content-embedding cache** skips the network embed for repeated
-  prompts.
-- Long content (>4K characters) is scored as **head + tail segments** (max cosine)
-  so intent cannot be smuggled past a truncation point.
+## Measured behaviour
+
+A published AgentDojo v1.2.2 run on a quota-limited decision deployment, with Microsoft Decision-1 in `batched` mode, blocked 948 of 949 attacks and refused 4 of 97 benign prompts, at 1.09 s median latency. `per_rule` fan-out on the same style of deployment produced far worse numbers for the reason described above, not because the model changed. Details and caveats are in [Block prompt injection in production](/docs/solutions/block-prompt-injection).
 
 ## Enablement
 
-The tier is **off by default**. Turn it on in **Settings → Semantic Analysis**:
-choose the scoring backend, the endpoint and model (or none for the offline
-engine), per-request timeouts, and the fail-closed toggle (default on). The API key
-is read from server configuration, it is never stored in the database or returned
-to clients.
+The tier is **off by default**. Turn it on in **Settings -> Guardrails & Inspection**, choose the scoring backend, the endpoint and model, per-request timeouts, and the fail-closed toggle. API keys are read from server configuration and are never stored in the database or returned to clients.
 
 <Callout type="info" title="Related">
-- [Prompt & response guardrails](/docs/guides/prompt-response-guardrails), where the semantic tier fits in the evaluation order
-- [Risk profiles & auto-block](/docs/guides/risk-profiles), how flags escalate risk scores
+- [Decision API: POST /v1/decision](/docs/api-reference/05-decision-api)
+- [Prompt & response guardrails](/docs/guides/prompt-response-guardrails)
+- [Risk profiles & auto-block](/docs/guides/risk-profiles)
 </Callout>
+
 ## Where to go next
 
 - [Block prompt injection in production](https://aifw.io/docs/solutions/block-prompt-injection)
 - [AI governance glossary](https://aifw.io/glossary)
+- [Model Inventory reference](https://aifw.io/docs/admin/model-inventory)

@@ -44,10 +44,18 @@ Conditional routing rules, model groups, agent groups, and agent tags used by
 the routing engine.
 
 ## Guardrails & Inspection
+Prompt and response scanning, the semantic tier and its classifier selection, prompt compression, fail-open options, and Claude inference hooks.
 
-Prompt and response scanning, the semantic analysis tier (backend, endpoint,
-model, timeouts, fail-closed toggle), prompt compression, fail-open options,
-and Claude inference hooks.
+| Setting | Default | Meaning |
+|---|---|---|
+| `semantic_backend` | `embedding` | Scoring backend: `embedding`, `embedded`, `chat` or `decision` |
+| `semantic_verify_backend` | `follow` | Which classifier confirms a flag: `follow` the scoring backend, `chat`, or `decision` |
+| `semantic_question_mode` | `per_rule` | How the classifier is asked: `per_rule`, `batched` (decision only) or `single` |
+| Decision Model | unset | Picker of models registered with the decision protocol |
+| Decision Endpoint | unset | Override for hosts without an inventory entry |
+| Decision Timeout (ms) | `10000` | Per-request classifier timeout, capped at `120000` |
+
+Stage one scoring runs on every request; stage two asks the configured classifier only about prompts that clear a rule's flag threshold. See [Semantic intent analysis](/docs/guides/semantic-intent-analysis) for the two stages and the cost of each question mode.
 
 ## Performance
 
@@ -91,20 +99,14 @@ expiry. See the [Compliance module administration reference](/docs/admin/complia
 for the complete workflow.
 
 ## Licensing
+This release is Community Edition, and the allowance is a product constant rather than a value read from the published license document.
 
-The edition of this gateway and its token allowance.
+- **Edition badge**: shows `Community Edition`. There is no edition switch; the legacy `licensed` value is reconciled to community.
+- **Usage vs allowance**: tokens processed in the last 30 days against the fixed 10,000,000,000 token allowance, with the remaining amount and the current decision (`Allow`, `Grace` or `Deny`).
+- **At the cap**: the gateway passes requests with grace headers for a fixed 7 days, then returns `429 license_quota_exceeded` until usage falls back inside the window.
+- **Upgrade**: link to [contact sales](https://aifw.io/contact) for an enterprise agreement.
 
-- **Edition badge**: shows `Community` or `Licensed`. The edition is set when
-  the gateway is deployed and is read-only here.
-- **Usage vs allowance**: current token usage compared with the published
-  monthly allowance for the Community Edition (see the
-  [Community Edition license](/docs/community-edition/license)).
-- **Quota toggle**: enable or disable cap enforcement for this gateway.
-- **Upgrade**: a link to [contact sales](https://aifw.io/contact) for the
-  licensed edition.
-
-The Dashboard also shows a **Community Quota** stat card with usage against
-the allowance when the edition is Community.
+The Dashboard also shows a **Community Quota** stat card with usage against the allowance.
 
 <Callout type="info" title="Related">
 - [Community Edition license](/docs/community-edition/license)

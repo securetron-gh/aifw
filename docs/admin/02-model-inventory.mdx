@@ -28,12 +28,23 @@ with pagination.
 
 | Setting | What it controls |
 |---|---|
-| Protocol | `openai` or `anthropic` (facades translate between them) |
+| Protocol | `openai`, `anthropic` or `decision` (facades translate between the chat protocols; decision models answer typed questions instead of chat) |
 | Key mode | Override the upstream key behavior for this model |
 | Streaming mode | Override buffered vs live streaming for this model |
 | Resilience | Retry limit, retry statuses, reliability mode (off/failover/distribute), primary share, alternate endpoints |
 | Compression | Per-model override (inherit / on / off) for prompt compression |
 | Advanced parameters | Inject-when-absent or force overrides for request parameters |
+
+## Decision models
+
+A model registered with the `decision` protocol is a Microsoft Decision-1 deployment, not a chat model. It answers typed questions with probabilities and is called through `POST /v1/decision` rather than `/chat/completions`.
+
+- **Protocol**: `Microsoft Decision-1 (System One decisions, not chat)`.
+- **Backend URL**: the Foundry resource endpoint. The gateway appends `/providers/microsoft/v1/systemone`.
+- **Model id**: the deployment name, which is what the provider expects as `model`.
+- **API key**: stored on the model entry, like any other provider key.
+
+A decision model can also serve as the semantic classifier for scoring or verification. See the [Decision API reference](/docs/api-reference/05-decision-api).
 
 ## Model groups and routing rules
 

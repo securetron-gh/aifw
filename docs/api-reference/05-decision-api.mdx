@@ -1,0 +1,76 @@
+---
+title: "Decision API: POST /v1/decision"
+description: "Call a Microsoft Decision-1 model through AI-FW: request shape, Model Inventory provisioning, governance, and error codes."
+order: 5
+---
+
+A decision model is not a chat model. It takes a state, a set of typed questions, and answers with probabilities, so it cannot serve `/chat/completions`. AI-FW gives it a dedicated route, `POST /v1/decision`, so an agent or workflow asks the gateway for a decision exactly the way it asks for chat.
+
+## Provision the model first
+
+A decision model is a Model Inventory entry, not a value compiled into the gateway or stored in the semantic settings.
+
+1. Open **Model Inventory** and add a custom model.
+2. Set **Protocol** to `Microsoft Decision-1 (System One decisions, not chat)`.
+3. Use the Foundry resource endpoint as the **backend URL**, the deployment name as the **model id**, and store the provider key on the entry.
+
+Callers then address the model by its inventory id. The gateway forwards the entry's model id as the provider's `model` field, so the inventory id and the deployment name may differ.
+
+## Request
+
+`POST /v1/decision` takes the body the decision API defines:
+
+```json
+{
+  "model": "decision-1-prod",
+  "state": "Ticket 4821: refund requested for order 9931, customer tier gold.",
+  "questions": {
+    "refund_eligible": {
+      "type": "noul",
+      "text": "Is this order eligible for refund?"
+    }
+  }
+}
+```
+
+- `model` is the Model Inventory id of a decision-protocol model.
+- `state` is the text the decision is about. It is scanned before anything is forwarded.
+- `questions` is the typed question object the provider accepts.
+
+The gateway forwards `state` and `questions` verbatim to the backend, appending `/providers/microsoft/v1/systemone` to the registered backend URL, sending the deployment name as `model`, and authenticating with the key stored on the model entry.
+
+## Response
+
+The provider's response is relayed verbatim, so you read probabilities in the shape the decision API documents rather than a chat completion. A reply that omits the answer for a question you asked is an error at the provider, not a score of zero.
+
+## Governance
+
+The route sits under `/v1/`, so it inherits the same authentication as chat traffic. Every call is attributed to an API key, an agent and a user.
+
+- The `state` text goes through the same inbound rules, masking and semantic tier as a prompt. A refused state never reaches the backend and returns the gateway's standard guardrail response with `X-Gateway-Security: Violated`.
+- Every call writes a transaction row with the endpoint kind recorded as a decision, so it appears in the **Activity** view with latency, the rules that fired and any block code.
+- The inventory key is the only credential the gateway uses for the backend; nothing about the deployment or its key is kept in the semantic settings.
+
+## Error codes
+
+| Code | Meaning |
+|---|---|
+| `400` | Missing `model`, `state` or `questions`, a `questions` value that is not an object, a model with no backend URL (`backend_not_configured`), or a state refused by inspection (`guardrail_violation`) |
+| `404` | The model id is unknown, or it is registered with another protocol (`model_not_found`) |
+| `502` | The decision backend could not be reached |
+
+## Choosing this route for semantic scoring
+
+The semantic tier can use the same decision model as its classifier instead of a chat model, which is cheaper per request and keeps prompts out of the chat path. That selection lives in Settings, not in the API call. See [Semantic intent analysis](/docs/guides/semantic-intent-analysis).
+
+<Callout type="info" title="Related">
+- [Model Inventory reference](/docs/admin/model-inventory)
+- [Semantic intent analysis](/docs/guides/semantic-intent-analysis)
+- [Audit Logs reference](/docs/admin/audit-logs)
+</Callout>
+
+## Where to go next
+
+- [OpenAI-compatible API](https://aifw.io/docs/api-reference/openai-compatible-api)
+- [Settings reference](https://aifw.io/docs/admin/settings)
+- [Block prompt injection in production](https://aifw.io/docs/solutions/block-prompt-injection)

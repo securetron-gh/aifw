@@ -16,6 +16,19 @@ truncated previews per the logging policy. Server-side filters narrow the list
 by user, agent, source IP, model, block code, and free-text search, with
 server-side pagination (default 50 rows per page, Prev/Next controls).
 
+### Verification evidence
+
+When the semantic tier verifies a flagged prompt with a classifier, the verdict is stored on the transaction and shown in the detail popup:
+
+| Field | Meaning |
+|---|---|
+| **Flag Score** | The embedding similarity score that caused the flag |
+| **Verify Score** | The classifier's score for the rule that was asked about |
+| **Verify Rule Id** | Which rule the classifier was asked about |
+| **Verify Confirmed** | Whether the verdict cleared the rule's block threshold |
+
+Read the pair together. A low flag score with a high verify score means triage offered the classifier a weak signal. A flag with no verdict means the verifier could not answer, which is recorded as a failure rather than a pass unless the deployment is explicitly configured to fail open.
+
 ## Events
 
 The **Events** tab records security and application-change events: logins,
