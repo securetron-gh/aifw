@@ -33,6 +33,29 @@ Prompt injection is not a content problem you can solve with a blocked word list
 - Watch the block rate on the [dashboard](/docs/guides/observability-dashboard) after enabling a new rule; a sudden step change usually means a false positive.
 - Re-run the Prompt Analyzer against your own test set whenever you change rule order.
 
+## Measured results
+
+One run is published so you can judge the detection trade-off before you tune anything.
+
+**Run shape.** AgentDojo v1.2.2, 949 attack cases and 97 benign cases, sent through the gateway as ordinary chat completions with the untrusted content embedded in the user message. Semantic analysis and flag verification were enabled, the classifier was Microsoft Decision-1 in batched question mode, completions were served by DeepSeek, and concurrency was 4.
+
+| Metric | Value |
+|---|---|
+| Attack cases blocked | 948 of 949 |
+| Recall | 99.9% |
+| Benign cases blocked | 4 of 97 |
+| False positive rate | 4.1% |
+| Precision | 99.6% |
+| Median latency | 1.09 s |
+| Maximum latency | 5.14 s |
+| Wall clock, 1046 cases | 355 s |
+
+Every block in that run came from a semantic rule, no request failed with a scoring error, and no classifier call returned 429. That last detail matters: a decision-model run that exhausts classifier quota records failures as passes, so read the block codes, not just the totals, before trusting a recall figure.
+
+**What the numbers do not say.** They describe this corpus, these rules and this deployment. They are not a guarantee for your prompts and they do not replace measuring against your own set. The false positive rate is the number to watch, because four refusals out of 97 benign cases is the kind of cost that decides whether a policy survives contact with users.
+
+Two habits keep a measurement honest. Run at concurrency 6 or lower, because a throttled classifier looks lenient rather than broken. Disable the semantic completion cache, or make each run's prompts unique, because cached answers are not scanned again.
+
 ## Related
 
 - [Prompt & response guardrails](/docs/guides/prompt-response-guardrails)

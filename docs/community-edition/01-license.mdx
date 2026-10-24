@@ -1,70 +1,49 @@
 ---
 title: Community Edition license
-description: The AI-FW Community Edition is free with a published monthly allowance of 100,000,000 tokens, enforced by the gateway against a machine-readable license document.
+description: AI-FW Community Edition is free with a fixed allowance of 10,000,000,000 tokens per rolling 30 days, enforced by the gateway.
 order: 1
 ---
 
 # Community Edition license
 
-The AI-FW Community Edition is free to use. This page is the full terms
-reference; the gateway enforces the allowance it reads from the published
-license documents, with this page as the authoritative source.
+AI-FW Community Edition is free to use. This page is the full terms reference, and it matches the machine-readable license document published at the URLs below.
 
-## Monthly token allowance
+## Token allowance
 
-The Community Edition may process **100,000,000 tokens per month**, measured
-over a rolling 30-day window. The count is the total of prompt and completion
-tokens for every allowed transaction the gateway processes while running the
-Community Edition.
+Community Edition may process **10,000,000,000 tokens per rolling 30 days**. The count is the total of prompt and completion tokens for every allowed transaction the gateway processes while running Community Edition.
 
-The allowance is published so it can be updated without a gateway release. The
-gateway re-reads the license documents hourly and applies the current value. If
-the published sources are unreachable, the gateway keeps the last known-good
-cap, and falls back to a conservative default until a fetch succeeds.
+The allowance is a product constant in this release. Changing the published license document does not raise or lower it, so the numbers here and in the JSON always describe the same fixed limit.
 
 ## What counts against the allowance
 
-- Prompt tokens for every allowed request, before or after any gateway
-  processing.
+- Prompt tokens for every allowed request, before or after any gateway processing.
 - Completion tokens for every allowed response, streamed or not.
-- Tokens consumed by tool calls and their results within a request.
+- Tokens consumed by tool calls and their results within the request.
 
-Requests that fail authentication or inspection are not processed, so they do
-not consume tokens. Tokens are not refunded when a response is interrupted.
+Requests that fail authentication or inspection are not processed, so they do not consume tokens. Tokens are not refunded when a response is interrupted.
 
 ## Enforcement
 
-Enforcement is gateway-side and requires no license key, account, or phone
-home beyond reading the public license documents.
+Enforcement is gateway-side and needs no license key, account, or phone home.
 
 - Under the allowance, requests flow normally.
-- Above the allowance, a 7-day grace period still passes requests while the
-  gateway flags the overage on the Dashboard and in response headers.
-- Past the grace period, the gateway returns `429 license_quota_exceeded`
-  until usage falls back inside the rolling 30-day window.
+- Above the allowance, a fixed 7-day grace period still passes requests while the gateway flags the overage on the Dashboard and in `X-AiFw-License: grace` headers.
+- Past the grace period, the gateway returns `429 license_quota_exceeded` until usage falls back inside the rolling 30-day window.
 
-The gateway never routes traffic around itself to bypass the allowance. If you
-see license-quota errors in normal use, check the token meter on the Dashboard
-to confirm where usage stands within the window.
+The gateway never routes traffic around itself to bypass the allowance. If you see license quota errors in normal use, check the token meter on the Dashboard to see where usage stands in the window.
 
-## Updates to the allowance
+## Updates to the published terms
 
-The license documents carry a version number. When AI-FW changes the
-allowance or the terms, the version increments and the gateway logs the
-change. The current version is always visible at the license URLs below.
+The published documents carry a version number. When AI-FW changes the terms, the version increments. The current version is always visible at:
 
-- License document (machine-readable):
-  https://aifw.io/community-edition/license.json
-- License overview (human-readable):
-  https://aifw.io/community-edition/license
+- License document (machine-readable): https://aifw.io/community-edition/license.json
+- License overview (human-readable): https://aifw.io/community-edition/license
 
-## Scaling beyond the Community Edition
+## Scaling beyond Community Edition
 
-The Community Edition is free. For higher limits, guaranteed throughput, or
-enterprise features, [contact sales](https://aifw.io/contact). The full terms
-are published by AI-FW, a product of
-[Securetron.net](https://securetron.net).
+Community Edition is free. For higher limits, guaranteed throughput, or enterprise features, [contact sales](https://aifw.io/contact). The full terms are published by AI-FW, a product of [Securetron.net](https://securetron.net).
+
 ## Where to go next
 
-- [Pricing: free Community Edition and Enterprise](https://aifw.io/pricing)
+- [Pricing: free Community Edition, Enterprise](https://aifw.io/pricing)
 - [Trust and certifications](https://aifw.io/trust)
